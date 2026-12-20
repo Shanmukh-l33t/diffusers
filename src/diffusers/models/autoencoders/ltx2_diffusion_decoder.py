@@ -119,19 +119,18 @@ def _keyframe_stage_times(pixel_frame_indices: torch.Tensor, remaining_time_stri
 def _keyframe_planes_for_tile(pixel_frame_indices: torch.Tensor, frame_lo: int, frame_hi: int) -> torch.Tensor:
     """`(P,)` bool: the planes a tile spanning pixel frames `[frame_lo, frame_hi]` (inclusive) has to carry.
 
-    Every plane inside the span plus the nearest plane on each side outside it. The two outside planes are what keep a
-    tiled decode consistent with a whole one: a frame near a tile edge ranks its planes by temporal distance, so
-    dropping the closest plane beyond the edge would make it attend to a farther one instead.
+    Every plane inside the span plus the `_KEYFRAME_CONTEXT_SLOTS` nearest planes on each side outside it, ranked by
+    `(|dt|, index)`. Those outside planes are what keep a tiled decode consistent with a whole one: a frame near a
+    tile edge ranks its planes by temporal distance, so dropping any plane it attends to would make it attend to a
+    farther one instead.
     """
     indices = pixel_frame_indices.to(torch.int64)
     keep = (indices >= frame_lo) & (indices <= frame_hi)
-    before = indices < frame_lo
-    if bool(before.any()):
-        keep[int(torch.where(before, indices, torch.full_like(indices, -1)).argmax())] = True
-    after = indices > frame_hi
-    if bool(after.any()):
-        sentinel = int(indices.max()) + 1
-        keep[int(torch.where(after, indices, torch.full_like(indices, sentinel)).argmin())] = True
+    order = torch.argsort(indices, stable=True)
+    before = order[indices[order] < frame_lo]
+    after = order[indices[order] > frame_hi]
+    keep[before[-_KEYFRAME_CONTEXT_SLOTS:]] = True
+    keep[after[:_KEYFRAME_CONTEXT_SLOTS]] = True
     return keep
 
 
@@ -1659,9 +1658,9 @@ class LTX2VideoDiffusionDecoderModel(ModelMixin, AttentionMixin, ConfigMixin):
         mapping: the tile containing t=0 drops the temporal upsample's duplicate leading frame and only the tile
         containing the video end carries the NATTEN border padding.
 
-        With keyframe planes, each temporal tile carries the planes inside its pixel-frame span plus the nearest one on
-        each side of it, with their times rebased on the tile's first cell and first pixel frame, and each spatial tile
-        crops the planes with the same slices as the video.
+        With keyframe planes, each temporal tile carries the planes inside its pixel-frame span plus the
+        `_KEYFRAME_CONTEXT_SLOTS` nearest planes on each side of it, with their times rebased on the tile's first cell
+        and first pixel frame, and each spatial tile crops the planes with the same slices as the video.
         """
         if keyframe_latents is not None:
             keyframe_frame_indices = self._check_keyframes(z, keyframe_latents, keyframe_frame_indices)

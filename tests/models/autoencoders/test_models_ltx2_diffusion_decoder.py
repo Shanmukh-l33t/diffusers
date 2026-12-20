@@ -293,6 +293,28 @@ class TestLTX2VideoDiffusionDecoderModelKeyframes(LTX2VideoDiffusionDecoderModel
                 )
             assert torch.equal(tiled, untiled), (tiled - untiled).abs().max()
 
+    def test_keyframe_planes_for_tile_keeps_two_nearest_outside_planes_per_side(self):
+        """Each side of a tile keeps the two nearest planes, since video queries attend to two context slots."""
+        indices = torch.tensor([2, 10, 20, 30, 50, 60, 90])
+        keep = ltx2_diffusion_decoder._keyframe_planes_for_tile(indices, 40, 45)
+        assert keep.tolist() == [False, False, True, True, True, True, False]
+
+    def test_single_covering_tile_keeps_second_outside_plane(self):
+        """A single covering tile must keep both planes past the clip, matching untiled decode."""
+        latents, keyframes = self.get_latents(num_planes=3)
+        model = self.get_model()
+        indices = torch.tensor([0, 20, 24])  # 20 and 24 lie past the 17-frame clip
+        untiled = self.decode(model, latents, keyframe_latents=keyframes, keyframe_frame_indices=indices)
+        generator = torch.Generator("cpu").manual_seed(0)
+        with torch.no_grad():
+            tiled = model.tiled_decode(
+                latents,
+                generator=generator,
+                keyframe_latents=keyframes,
+                keyframe_frame_indices=indices,
+            )
+        assert torch.equal(tiled, untiled), (tiled - untiled).abs().max()
+
     def test_keyframe_decode_requires_trained_type_emb(self):
         """A checkpoint without `decoder.type_emb` must refuse keyframe planes rather than decode them untagged."""
         latents, keyframes = self.get_latents()

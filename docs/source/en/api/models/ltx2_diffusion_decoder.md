@@ -109,7 +109,8 @@ its config does not set the flag, pass `decoder_keyframe_type_embedding=True` to
 [`LTX2VideoDiffusionDecoderModel.from_pretrained`]; otherwise the tag is dropped as an unexpected key. Converting the
 original VAE with `convert_ltx2_diffusion_video_vae` sets the flag when the tag is present.
 
-With tiling enabled each temporal tile keeps the planes inside it plus the nearest plane on each side.
+With tiling enabled each temporal tile keeps the planes inside it plus the two nearest planes on each side, matching
+the two planes each video position attends to.
 
 ### Standard pipeline
 
